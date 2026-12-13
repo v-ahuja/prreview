@@ -1,0 +1,15 @@
+project_id = "pr-walkthrough-sharing"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+
+[db]
+port = 54322
+major_version = 15
+
+[functions.sharing]
+# The handler validates hashed application sessions, not Supabase JWTs.
+verify_jwt = false

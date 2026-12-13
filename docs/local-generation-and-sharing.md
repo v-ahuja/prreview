@@ -2,6 +2,8 @@
 
 Status: proposed implementation design. Updated October 31, 2026.
 
+Implementation note: the [phase 1 runtime spike](../supabase/README.md) now provides shared contracts, a private-schema migration, and authenticated read/source handlers for Supabase and Node. Local automated checks cover the API boundary and database grants; live Supabase deployment checks remain outstanding. The login, publication, and viewer phases below remain planned.
+
 Keep walkthrough generation available on a developer's computer using their installed Codex or Claude CLI. Add a shared service that stores explicitly published walkthroughs and checks the reader's current GitHub access before returning them. A teammate can open a published walkthrough without installing a generator or keeping its author's computer online.
 
 The proposed backend is Supabase Postgres with Supabase Edge Functions for authentication and the sharing API. A static hosted viewer provides shareable browser links. Keep the API and authorization logic portable so the existing Node server can provide the same contract when self-hosting. Supabase Auth is not required for the first implementation: retain GitHub App authentication and application sessions rather than introducing a second identity system.

@@ -5,3 +5,5 @@ PR Walkthrough is a GitHub-connected review workspace with a PR inbox, team coll
 See [the app README](app/README.md) for setup and development instructions.
 
 See the [local generation and sharing design](docs/local-generation-and-sharing.md) for the proposed shared backend, GitHub access checks, and implementation plan that preserves local CLI generation.
+
+The [Supabase runtime spike](supabase/README.md) contains the portable sharing contracts, private-schema migration, and authenticated read API, with a Node fallback and database verification instructions.

@@ -4,45 +4,15 @@ import { join } from 'node:path';
 import { command, prepareEvidence, walkthroughPrompt } from './generate.js';
 import { parseModelJson, validateWalkthrough } from './validate.js';
 import { enrichWalkthrough } from './review.js';
+import { walkthroughSchema } from './walkthrough-schema.js';
 
+export { walkthroughSchema } from './walkthrough-schema.js';
 export const runners = new Set(['claude', 'codex']);
-
-const string = { type: 'string' };
-const assessment = { type: 'string', enum: ['low', 'medium', 'high'] };
-export const walkthroughSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['anchor', 'slices', 'omittedFiles'],
-  properties: {
-    anchor: {
-      type: 'object', additionalProperties: false,
-      required: ['title', 'rule', 'explanation', 'file', 'excerpt'],
-      properties: { title: string, rule: string, explanation: string, file: string, excerpt: string }
-    },
-    slices: {
-      type: 'array', minItems: 1, maxItems: 30,
-      items: {
-        type: 'object', additionalProperties: false,
-        required: ['title', 'navLabel', 'takeaway', 'explanation', 'file', 'excerpt', 'next', 'risk', 'riskReason', 'importance', 'importanceReason', 'beats'],
-        properties: { title: string, navLabel: string, takeaway: string, explanation: string, file: string, excerpt: string, next: string,
-          risk: assessment, riskReason: string, importance: assessment, importanceReason: string,
-          beats: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', additionalProperties: false,
-            required: ['title', 'text', 'excerpt'], properties: { title: string, text: string, excerpt: string } } } }
-      }
-    },
-    omittedFiles: {
-      type: 'array', items: {
-        type: 'object', additionalProperties: false,
-        required: ['file', 'reason'], properties: { file: string, reason: string }
-      }
-    }
-  }
-};
 
 export function runnerEnvironment(env = process.env) {
   const clean = { ...env };
   for (const key of Object.keys(clean)) {
-    if (/^(GH_|GITHUB_|DATABASE_URL$|POSTGRES_|PGPASSWORD$|SESSION_ENCRYPTION_KEY$)/.test(key)) delete clean[key];
+    if (/^(GH_|GITHUB_|DATABASE_URL$|POSTGRES_|PGPASSWORD$|SESSION_ENCRYPTION_KEY$|SUPABASE_|SHARING_|WALKTHROUGH_SERVICE_)/.test(key)) delete clean[key];
   }
   return clean;
 }
