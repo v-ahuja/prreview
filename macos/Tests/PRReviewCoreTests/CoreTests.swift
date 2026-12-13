@@ -14,6 +14,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(rows.first(where: { $0.left?.text == "old" })?.right?.text, "new")
         XCTAssertNil(rows.first(where: { $0.right?.text == "extra" })?.left)
     }
+    func testWhitespaceFilteringPreservesCoordinatesAndRealChanges() {
+        let lines=DiffParser.parse("@@ -1,2 +1,2 @@\n-a = 1\n+a=1\n-old value\n+new value")
+        let filtered=DiffParser.ignoringWhitespace(lines)
+        XCTAssertFalse(filtered.contains{$0.text=="a=1"})
+        XCTAssertEqual(filtered.first{$0.text=="old value"}?.old,2)
+        XCTAssertEqual(filtered.first{$0.text=="new value"}?.new,2)
+    }
     func testStateIsSeparatedByServiceIdentityAndPRAndPersistsAttachments() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

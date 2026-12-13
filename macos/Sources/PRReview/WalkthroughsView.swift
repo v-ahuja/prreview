@@ -38,6 +38,8 @@ struct WalkthroughsView: View {
                 if let version=app.selectedVersion {
                     HStack { Text("Published version \(version["id"].string.prefix(8))").font(.headline); Spacer(); Button("Back to local") {app.selectedVersion=nil} }
                     Text("Pinned revision \(version["headSha"].string.prefix(8)) · publisher @\(version["provenance"]["publisher"].string)").font(.caption)
+                    if version["archived"] == .bool(true) {Text("Archived walkthrough — pinned to an earlier PR revision.").foregroundStyle(.orange)}
+                    if version["scope"].string != "full" {Text("\(version["startSha"].string.prefix(8)) → \(version["endSha"].string.prefix(8))").font(.caption.monospaced())}
                     WalkthroughContent(result:version["result"],revision:version["headSha"].string,versionId:version["id"].string)
                 } else if let run {
                     Picker("Local history",selection:Binding(get:{selectedRun ?? run["id"].string},set:{selectedRun=$0})) {

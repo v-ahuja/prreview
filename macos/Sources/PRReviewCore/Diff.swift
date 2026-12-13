@@ -36,3 +36,14 @@ public enum DiffParser {
         flush(); return rows
     }
 }
+
+public extension DiffParser {
+    static func ignoringWhitespace(_ lines: [DiffLine]) -> [DiffLine] {
+        var omitted = Set<Int>()
+        func normalized(_ value: String) -> String { String(value.filter { !$0.isWhitespace }) }
+        for row in split(lines) {
+            if let left=row.left,let right=row.right,left.kind=="-",right.kind=="+",normalized(left.text)==normalized(right.text) { omitted.insert(left.id);omitted.insert(right.id) }
+        }
+        return lines.filter { !omitted.contains($0.id) }
+    }
+}

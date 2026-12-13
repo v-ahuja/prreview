@@ -14,7 +14,7 @@ struct FilesView: View {
     @State private var draft: ReviewDraft?
     @State private var batchConfirm = false
     var files: [ChangedFile] { workspace.files.filter { filter.isEmpty || $0.filename.localizedCaseInsensitiveContains(filter) } }
-    var current: ChangedFile? { workspace.files.first { $0.filename == file } ?? files.first }
+    var current: ChangedFile? { files.first { $0.filename == file } ?? files.first }
     var body: some View {
         VStack(spacing:0) {
             HStack {
@@ -78,14 +78,13 @@ struct FilesView: View {
         }
     }
     private func diff(_ patch:String,_ current:ChangedFile) -> some View {
-        let lines=DiffParser.parse(patch)
+        let parsed=DiffParser.parse(patch)
+        let lines=hideWhitespace ? DiffParser.ignoringWhitespace(parsed):parsed
         return ScrollView([.vertical,.horizontal]) {
             LazyVStack(alignment:.leading,spacing:0) {
                 if layout=="Split" {
                     ForEach(DiffParser.split(lines)) { row in
-                        if !hideWhitespace || row.left?.text.trimmingCharacters(in:.whitespaces) != row.right?.text.trimmingCharacters(in:.whitespaces) || row.left?.kind != "-" {
-                            HStack(spacing:0) { cell(row.left,side:"LEFT",file:current.filename).frame(minWidth:300,idealWidth:400); Divider(); cell(row.right,side:"RIGHT",file:current.filename).frame(minWidth:300,idealWidth:400) }.frame(height:28)
-                        }
+                        HStack(spacing:0) { cell(row.left,side:"LEFT",file:current.filename).frame(minWidth:300,idealWidth:400); Divider(); cell(row.right,side:"RIGHT",file:current.filename).frame(minWidth:300,idealWidth:400) }.frame(height:28)
                     }
                 } else { ForEach(lines) { line in cell(line,side:line.kind=="-" ? "LEFT":"RIGHT",file:current.filename).frame(minWidth:620).frame(height:28) } }
             }
