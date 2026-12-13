@@ -18,6 +18,6 @@ const db = { ...adapter(sql), transaction: (work: (tx: ReturnType<typeof adapter
 
 Deno.serve(sharingHandler({ repository: sharingRepository(db), github: githubClient(),
   encryptionKey: required('SHARING_ENCRYPTION_KEY'), viewerOrigin: required('SHARING_VIEWER_ORIGIN'),
-  pathPrefix: '/sharing', clientAddress: (request: Request) => request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown',
+  webhookSecret:required('SHARING_WEBHOOK_SECRET'),pathPrefix: '/sharing', clientAddress: (request: Request) => request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown',
   oauth: { clientId:required('SHARING_GITHUB_CLIENT_ID'),clientSecret:required('SHARING_GITHUB_CLIENT_SECRET'),
     apiOrigin:required('SHARING_API_ORIGIN'),pathPrefix:'/functions/v1/sharing' } }));

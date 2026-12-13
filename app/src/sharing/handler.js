@@ -1,10 +1,11 @@
 import { hash, decode64 } from './crypto.js';
 import { isId, readJson, validatePublication, canonicalJson } from './contracts.js';
 import { sharingAuth, sessionCookie } from './auth.js';
+import { githubWebhook } from './lifecycle.js';
 import { reviewService } from './reviews.js';
 import { SharingError, fail, notFound } from './errors.js';
 
-export function sharingHandler({ repository, github, encryptionKey, viewerOrigin, pathPrefix = '', now = Date.now, oauth, clientAddress }) {
+export function sharingHandler({ repository, github, encryptionKey, viewerOrigin, pathPrefix = '', now = Date.now, oauth, clientAddress, webhookSecret }) {
   const viewer = new URL(viewerOrigin), origin = viewer.origin;
   if (origin !== viewerOrigin || viewer.protocol !== 'https:' && !(viewer.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(viewer.hostname)))
     throw new Error('viewerOrigin must be an exact HTTPS origin (HTTP is allowed for explicit loopback development).');
@@ -47,6 +48,7 @@ export function sharingHandler({ repository, github, encryptionKey, viewerOrigin
         headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-CSRF-Token, Idempotency-Key');
         return new Response(null, { status: 204, headers });
       }
+      if (path==='/webhooks/github' && request.method==='POST') return json(202,await githubWebhook(request,repository,webhookSecret));
       if (path.startsWith('/auth/')) return await auth.route(request,path,headers,session);
       const match = /^\/v1\/walkthroughs\/([^/]+)(\/code)?$/.exec(path);
       const pullMatch = /^\/v1\/pulls\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/([1-9]\d*)(?:\/(publish-context|walkthroughs|actions|code))?$/.exec(path);
@@ -78,13 +80,16 @@ export function sharingHandler({ repository, github, encryptionKey, viewerOrigin
         const [,owner,repo,number,operation]=pullMatch;
         if (!Number.isSafeInteger(Number(number))) notFound();
         const access=await github.authorize(identity.token,{owner,repo,number:Number(number)});
+        await repository.observeAccess?.(access);
         if (!operation) return json(200,await reviews.workspace(identity.token,access));
         if (operation === 'code') {
-          const snapshot=await github.capture(identity.token,access);
           const side=url.searchParams.get('side'),file=url.searchParams.get('file');
           if (!['base','head'].includes(side)) fail(422,'Choose a source side.');
-          const entry=snapshot.files.find(f=>f.file===file)?.[side]; if (!entry) notFound();
-          return json(200,await github.code(identity.token,access,side==='base'?snapshot.mergeBaseSha:snapshot.headSha,entry));
+          const files=await github.pages(`${access.root}/pulls/${access.number}/files`,identity.token);
+          const entry=files.find(f=>f.filename===file);if (!entry || side==='base' && entry.status==='added' || side==='head' && entry.status==='removed') notFound();
+          const compare=side==='base'?await github.api(`${access.root}/compare/${access.baseSha}...${access.headSha}?per_page=1`,identity.token):null;
+          const source=side==='base'?entry.previous_filename || entry.filename:entry.filename;
+          return json(200,await github.code(identity.token,access,side==='base'?compare.merge_base_commit.sha:access.headSha,source));
         }
         if (operation === 'actions') {
           const input=await readJson(request,256*1024);
@@ -107,7 +112,7 @@ export function sharingHandler({ repository, github, encryptionKey, viewerOrigin
         const input=await readJson(request);
         if (!isId(input.snapshotId)) fail(422,'Register a snapshot first.');
         const snapshot=await repository.snapshot(input.snapshotId);
-        if (!snapshot || snapshot.repoId!==access.repoId || snapshot.number!==access.number || snapshot.installationId!==access.installationId) notFound();
+        if (!snapshot || snapshot.repoId!==access.repoId || snapshot.number!==access.number) notFound();
         // GitHub read permission permits publication in the individual release.
         // Future seat enforcement: await requireActiveSeat(identity,access.ownerId).
         const result=validatePublication(input,snapshot);
@@ -117,11 +122,12 @@ export function sharingHandler({ repository, github, encryptionKey, viewerOrigin
       const metadata = await repository.metadata(match[1]);
       if (!metadata) notFound();
       const access = await github.authorize(identity.token, metadata);
-      if (String(access.repoId) !== String(metadata.repoId) || String(access.installationId) !== String(metadata.installationId)) notFound();
+      if (String(access.repoId) !== String(metadata.repoId)) notFound();
       if (request.method === 'DELETE') {
         await repository.withdraw(metadata.id,identity.user_id,(publisher,user)=>access.permissions.admin || String(publisher)===String(user) && access.permissions.push);
         return json(200,{withdrawn:true});
       }
+      await repository.observeAccess?.(access);
       const version = await repository.version(metadata.id);
       if (!version) notFound();
       if (match[2]) {

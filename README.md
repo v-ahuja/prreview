@@ -7,3 +7,5 @@ See [the app README](app/README.md) for setup and development instructions.
 See the [local generation and sharing design](docs/local-generation-and-sharing.md) for the proposed shared backend, GitHub access checks, and implementation plan that preserves local CLI generation.
 
 The [Supabase runtime spike](supabase/README.md) contains the portable sharing contracts, private-schema migration, and authenticated read API, with a Node fallback and database verification instructions.
+
+The [native macOS app](macos/README.md) and [portable sharing service](docs/native-mac-review-implementation.md) implement the individual review workflow, private local AI threads and repository-authorized published walkthroughs.

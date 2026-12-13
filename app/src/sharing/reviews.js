@@ -4,8 +4,9 @@ import { applySuggestions } from './suggestions.js';
 
 const text = (value,max=65536) => { if (typeof value !== 'string' || !value.trim() || value.length>max || value.includes('\0')) fail(422,'Enter valid Markdown.'); return value; };
 const id = value => { if (!Number.isSafeInteger(value) || value<1) fail(422,'Invalid GitHub identifier.'); return value; };
+const commentFields = `id databaseId body author{login} commit{oid} originalCommit{oid} diffHunk outdated line startLine path url`;
 const threadFields = `id isResolved isOutdated path line startLine diffSide startDiffSide viewerCanResolve viewerCanUnresolve
-  comments(first:100){nodes{id databaseId body author{login} commit{oid} originalCommit{oid} diffHunk outdated line startLine path url}}`;
+  comments(first:100){nodes{${commentFields}} pageInfo{hasNextPage endCursor}}`;
 export function reviewService(github) {
   const call = (token,path,method,body) => github.api(path,token,{method,body});
   async function threads(token,access) {
@@ -15,20 +16,41 @@ export function reviewService(github) {
         {owner:access.owner,repo:access.repo,number:access.number,after:cursor});
       const pull=data.repository?.pullRequest; if (!pull) notFound();
       result.push(...pull.reviewThreads.nodes);
-      if (!pull.reviewThreads.pageInfo.hasNextPage) return {pullId:pull.id,threads:result};
+      if (!pull.reviewThreads.pageInfo.hasNextPage) {
+        for (const thread of result) {
+          let info=thread.comments.pageInfo;
+          for(let page=0;info?.hasNextPage;page++) {
+            if(page>=49)fail(422,'Conversation exceeds the supported limit.');
+            const more=await github.graphql(token,`query($id:ID!,$after:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$after){nodes{${commentFields}} pageInfo{hasNextPage endCursor}}}}}`,{id:thread.id,after:info.endCursor});
+            if(!more.node?.comments)notFound();
+            thread.comments.nodes.push(...more.node.comments.nodes);info=more.node.comments.pageInfo;
+          }
+        }
+        return {pullId:pull.id,threads:result};
+      }
       cursor=pull.reviewThreads.pageInfo.endCursor;
     }
     fail(422,'This PR exceeds the supported conversation limit.');
   }
+  async function fileViews(token,access) {
+    let after=null;const viewed=[];
+    for(let page=0;page<50;page++) {
+      const data=await github.graphql(token,'query($owner:String!,$repo:String!,$number:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequest(number:$number){files(first:100,after:$after){nodes{path viewerViewedState} pageInfo{hasNextPage endCursor}}}}}',{owner:access.owner,repo:access.repo,number:access.number,after});
+      const files=data.repository?.pullRequest?.files;if(!files)notFound();
+      viewed.push(...files.nodes.filter(f=>f.viewerViewedState==='VIEWED').map(f=>f.path));
+      if(!files.pageInfo.hasNextPage)return viewed;after=files.pageInfo.endCursor;
+    }
+    fail(422,'PR file list exceeds the supported limit.');
+  }
   async function workspace(token,access) {
     const path=`${access.root}/pulls/${access.number}`;
-    const [pull,commits,files,comments,reviews,conversation]=await Promise.all([
+    const [pull,commits,files,comments,reviews,conversation,viewedFiles]=await Promise.all([
       github.api(path,token),github.pages(`${path}/commits`,token),github.pages(`${path}/files`,token),
-      github.pages(`${access.root}/issues/${access.number}/comments`,token),github.pages(`${path}/reviews`,token),threads(token,access)
+      github.pages(`${access.root}/issues/${access.number}/comments`,token),github.pages(`${path}/reviews`,token),threads(token,access),fileViews(token,access)
     ]);
     if (pull.head.sha !== access.headSha || pull.base.sha !== access.baseSha) fail(409,'PR changed while loading. Refresh it.');
     const compare=await github.api(`${access.root}/compare/${access.baseSha}...${access.headSha}?per_page=1`,token);
-    return {pull,commits,files,comments,reviews,...conversation,mergeBaseSha:compare.merge_base_commit.sha,permissions:access.permissions};
+    return {pull,commits,files,comments,reviews,viewedFiles,...conversation,mergeBaseSha:compare.merge_base_commit.sha,permissions:access.permissions};
   }
   async function action(token,identity,access,input) {
     const path=`${access.root}/pulls/${access.number}`;
@@ -70,6 +92,11 @@ export function reviewService(github) {
         return mutate(`${path}/reviews`,'POST',{commit_id:access.headSha,...(input.event==='PENDING'?{}:{event:input.event}),
           body: input.body ? text(input.body) : '',comments});
       }
+      case 'edit-review': {
+        const review=await github.api(`${path}/reviews/${id(input.reviewId)}`,token);
+        if (String(review.user.id)!==String(identity.user_id)) notFound();
+        return mutate(`${path}/reviews/${input.reviewId}`,'PUT',{body:text(input.body)});
+      }
       case 'submit-review':
       case 'delete-review': {
         const review=await github.api(`${path}/reviews/${id(input.reviewId)}`,token);
@@ -103,9 +130,10 @@ export function reviewService(github) {
         const operation=input.action==='resolve'?'resolveReviewThread':'unresolveReviewThread';
         return github.graphql(token,`mutation($id:ID!){${operation}(input:{threadId:$id}){thread{id isResolved}}}`,{id:thread.id});
       }
-      case 'request-reviewers': {
+      case 'request-reviewers':
+      case 'remove-reviewers': {
         if (!Array.isArray(input.reviewers) || !Array.isArray(input.teams) || [...input.reviewers,...input.teams].some(v=>typeof v!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(v)) || input.reviewers.length+input.teams.length>30) fail(422,'Enter GitHub usernames or team slugs.');
-        return mutate(`${path}/requested_reviewers`,'POST',{reviewers:input.reviewers,team_reviewers:input.teams});
+        return mutate(`${path}/requested_reviewers`,input.action==='remove-reviewers'?'DELETE':'POST',{reviewers:input.reviewers,team_reviewers:input.teams});
       }
       case 'viewed': {
         const files=await github.pages(`${path}/files`,token);

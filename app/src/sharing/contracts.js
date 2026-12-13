@@ -98,6 +98,12 @@ export function publicationEnvelope(run, snapshotId) {
 export async function readJson(request, limit = MAX_UPLOAD_BYTES) {
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') fail(415, 'Expected application/json.');
   if (Number(request.headers.get('content-length')) > limit) fail(413, 'Request is too large.');
+  const bytes=await readBytes(request,limit);
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+  catch { fail(400, 'Invalid JSON.'); }
+}
+
+export async function readBytes(request,limit=MAX_UPLOAD_BYTES) {
   if (!request.body) fail(400, 'Expected a JSON body.');
   const reader = request.body.getReader();
   let size = 0; const chunks = [];
@@ -112,8 +118,7 @@ export async function readJson(request, limit = MAX_UPLOAD_BYTES) {
   } finally { reader.releaseLock(); }
   const bytes = new Uint8Array(size); let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-  catch { fail(400, 'Invalid JSON.'); }
+  return bytes;
 }
 
 export function canonicalJson(value) {

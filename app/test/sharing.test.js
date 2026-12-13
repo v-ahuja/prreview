@@ -139,8 +139,10 @@ test('read and pinned source require live user access before fetching private co
   f.deny(true); f.access.repoId = '101';
   assert.equal((await f.request()).status, 404);
   f.access.repoId = '100'; f.access.installationId = '201';
-  assert.equal((await f.request()).status, 404);
-  assert.equal(f.reads(), before);
+  // A transfer can move a stable repository into a new app installation.
+  // Live user/app coverage is authoritative, not the historical installation.
+  assert.equal((await f.request()).status, 200);
+  assert.equal(f.reads(), before + 1);
 });
 
 test('expired, revoked, absent and wrong-kind sessions fail closed; cookie and exact CORS work', async () => {

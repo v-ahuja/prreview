@@ -150,9 +150,39 @@ export function sharingRepository(db) {
         const previous=(await tx.query('SELECT * FROM walkthrough_private.review_actions WHERE user_id=$1 AND action_key=$2',[identity.user_id,key])).rows[0];
         if (previous) {if(previous.payload_digest!==digest) fail(409,'Action key already used for different content.');return previous.result;}
         const result=await work();
-        await tx.query('INSERT INTO walkthrough_private.review_actions(user_id,action_key,payload_digest,result) VALUES($1,$2,$3,$4)',[identity.user_id,key,digest,JSON.stringify(result ?? null)]);
+        await tx.query('INSERT INTO walkthrough_private.review_actions(user_id,action_key,payload_digest,result,repo_id) VALUES($1,$2,$3,$4,$5)',[identity.user_id,key,digest,JSON.stringify(result ?? null),access.repoId]);
         await recordUsage(tx,identity.user_id,access,'review',`review:${key}`);
         return result;
+      });
+    },
+    async observeAccess(access) {
+      await db.query(`INSERT INTO walkthrough_private.repository_observations(repo_id,installation_id) VALUES($1,$2)
+        ON CONFLICT(repo_id) DO UPDATE SET installation_id=$2,observed_at=now()`,[access.repoId,access.installationId]);
+    },
+    async queueReconciliation(delivery) {
+      await db.query('INSERT INTO walkthrough_private.lifecycle_deliveries(id) VALUES($1) ON CONFLICT DO NOTHING',[delivery]);
+    },
+    async revokeConnection(userId,delivery) {
+      await atomic(async tx=> {
+        const inserted=await tx.query('INSERT INTO walkthrough_private.lifecycle_deliveries(id,processed_at) VALUES($1,now()) ON CONFLICT DO NOTHING RETURNING id',[delivery]);
+        if(!inserted.rows.length)return;
+        await tx.query('UPDATE walkthrough_private.github_connections SET revoked_at=now() WHERE user_id=$1',[userId]);
+        await tx.query('UPDATE walkthrough_private.device_families SET revoked_at=now() WHERE user_id=$1',[userId]);
+        await tx.query('UPDATE walkthrough_private.app_sessions SET revoked_at=now() WHERE user_id=$1',[userId]);
+      });
+    },
+    async reconcile({repoIds,suspendedInstallations,startedAt}) {
+      if(suspendedInstallations.length)return {removed:0,deferred:true};
+      return atomic(async tx=> {
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('sharing-reconciliation',0))");
+        const removed=(await tx.query(`SELECT DISTINCT s.repo_id FROM walkthrough_private.pr_snapshots s
+          LEFT JOIN walkthrough_private.repository_observations o ON o.repo_id=s.repo_id
+          WHERE NOT(s.repo_id=ANY($1::bigint[])) AND NOT(s.installation_id=ANY($2::bigint[]))
+          AND s.created_at<$3 AND (o.observed_at IS NULL OR o.observed_at<$3)`,[repoIds,suspendedInstallations,startedAt])).rows.map(r=>String(r.repo_id));
+        await tx.query('DELETE FROM walkthrough_private.review_actions WHERE repo_id=ANY($1::bigint[])',[removed]);
+        await tx.query('DELETE FROM walkthrough_private.pr_snapshots WHERE repo_id=ANY($1::bigint[])',[removed]);
+        await tx.query('UPDATE walkthrough_private.lifecycle_deliveries SET processed_at=now() WHERE processed_at IS NULL AND received_at<$1',[startedAt]);
+        return {removed:removed.length};
       });
     },
     async usage(userId,access,action,key) { await recordUsage(db,userId,access,action,key); }

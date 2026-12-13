@@ -32,6 +32,8 @@ import PRReviewCore
     private var saving: Task<Void, Never>?
     private var loadingState = false
     private var saveError: Error?
+    private var configuredService: String?
+    private var stateService: String?
 
     func perform(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }; busy = true; error = nil
@@ -39,7 +41,9 @@ import PRReviewCore
     }
     func configure() throws {
         guard let url = URL(string: service.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw APIError(status: 422, message: "Enter the sharing API URL in Settings.") }
+        if identity != nil, configuredService != url.absoluteString { throw APIError(status:422,message:"Sign out before switching sharing services.") }
         client = try APIClient(service: url, vault: vault)
+        configuredService = url.absoluteString
         UserDefaults.standard.set(service, forKey: "sharingService")
         UserDefaults.standard.set(bridge, forKey: "localBridge")
         UserDefaults.standard.set(runner, forKey: "localRunner")
@@ -83,13 +87,18 @@ import PRReviewCore
         try await flush()
         selectedPull = pull; workspace = nil; selectedVersion = nil; pendingSelections = []; selectedThread = nil
         guard let identity else { return }
-        let value = try await store.load(identity: identity.id, service: service, pull: pull.id)
+        stateService = configuredService ?? service
+        let value = try await store.load(identity: identity.id, service: stateService!, pull: pull.id)
         loadingState = true; local = value; loadingState = false
         try await reload()
     }
     func reload() async throws {
         guard let pull = selectedPull else { return }
         workspace = try await requireClient().send(pull.apiPath)
+        if let workspace, let viewed=workspace.viewedFiles {
+            let prefix=workspace.pull.head.sha + ":"
+            local.viewed=local.viewed.filter{!$0.hasPrefix(prefix)}.union(viewed.map{prefix+$0})
+        }
         try await loadVersions()
     }
     func loadVersions(more: Bool = false) async throws {
@@ -105,7 +114,11 @@ import PRReviewCore
     func openLink(_ url: URL) async throws {
         guard url.scheme == "prreview", url.host == "walkthrough", let id = UUID(uuidString: url.lastPathComponent) else { throw APIError(status: 422, message: "Invalid walkthrough link.") }
         // Deep links select a version on the configured service, never a service or credential.
-        try await loadVersion(id.uuidString.lowercased())
+        let version: JSONValue = try await requireClient().send("/v1/walkthroughs/\(id.uuidString.lowercased())")
+        guard case .number(let number)=version["number"], number>0 else {throw APIError(status:422,message:"Invalid walkthrough PR.")}
+        let pull=PullSummary(repoId:version["repository"]["id"].string,owner:version["repository"]["owner"].string,repo:version["repository"]["name"].string,number:Int(number),title:version["result"]["anchor"]["title"].string,baseSha:version["baseSha"].string,headSha:version["headSha"].string)
+        try await open(pull)
+        selectedVersion=version
     }
     func code(_ path: String, side: String) async throws -> SourceCode {
         guard let pull = selectedPull else { throw APIError(status: 422, message: "Open a PR first.") }
@@ -189,10 +202,10 @@ import PRReviewCore
         try await loadVersions()
     }
     private func requireClient() throws -> APIClient { guard let client else { throw APIError(status:401,message:"Connect to a sharing service first.") }; return client }
-    private func flush() async throws { await saving?.value; if let saveError { throw saveError } }
+    func flush() async throws { await saving?.value; if let saveError { throw saveError } }
     private func scheduleSave() {
         guard !loadingState, let identity, let pull = selectedPull else { return }
-        let value = local, previous = saving, service = service
+        let value = local, previous = saving, service = stateService ?? configuredService ?? service
         saving = Task {
             await previous?.value
             do { try await store.save(value,identity:identity.id,service:service,pull:pull.id); saveError = nil }

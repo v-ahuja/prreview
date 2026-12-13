@@ -4,10 +4,11 @@ import PRReviewCore
 
 @main struct PRReviewApp: App {
     @StateObject private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppLifecycle.self) private var lifecycle
     var body: some Scene {
         WindowGroup {
             ReviewRoot().environmentObject(model).frame(minWidth: 1100, minHeight: 740)
-                .task { if !model.service.isEmpty { model.perform { try await model.connect() } } }
+                .task { lifecycle.model=model; if !model.service.isEmpty { model.perform { try await model.connect() } } }
                 .onOpenURL { url in model.perform { try await model.openLink(url) } }
         }.commands { CommandGroup(after: .newItem) { Button("Refresh PR") { model.perform { try await model.reload() } }.keyboardShortcut("r") } }
         Settings { SettingsView().environmentObject(model).frame(width: 620).padding(24) }
@@ -77,5 +78,17 @@ struct ReviewRoot: View {
             }
             if app.busy { ProgressView().progressViewStyle(.linear).padding(.horizontal) }
         }
+    }
+}
+
+@MainActor final class AppLifecycle: NSObject, NSApplicationDelegate {
+    weak var model: AppModel?
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model else { return .terminateNow }
+        Task {
+            do { try await model.flush(); sender.reply(toApplicationShouldTerminate:true) }
+            catch { model.error="Could not save before quitting: \(error.localizedDescription)"; sender.reply(toApplicationShouldTerminate:false) }
+        }
+        return .terminateLater
     }
 }

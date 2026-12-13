@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID,createHmac} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {database} from '../src/db.js';
 import {sharingRepository} from '../src/sharing/repository.js';
@@ -26,7 +26,7 @@ test('native auth, publication, billing history and retry contracts in PostgreSQ
     const access={repoId:'100',number:1,owner:'team',repo:'repo',ownerId:'500',ownerType:'Organization',installationId:'200',baseSha,headSha,permissions:{},root:'/repos/team/repo'};
     let allowed=true;
     const github={api:async(path,credential)=>{assert.equal(credential,'github-token');return {id:42,login:'reader'};},authorize:async(credential)=>{assert.equal(credential,'github-token');if(!allowed)throw Object.assign(new Error('Denied'),{status:404});return access;},capture:async()=>({...access,scope:'full',startSha,mergeBaseSha:startSha,endSha:headSha,files:changedFiles.map(file=>({file,base:file,head:file}))}),code:async(_token,_access,sha,file)=>({sha,file,content:'pinned'})};
-    const handler=sharingHandler({repository,github,encryptionKey:key,viewerOrigin:'https://viewer.example',oauth:{apiOrigin:'https://api.example',clientId:'client',clientSecret:'secret'},clientAddress:()=> 'test-client'});
+    const handler=sharingHandler({repository,github,encryptionKey:key,viewerOrigin:'https://viewer.example',oauth:{apiOrigin:'https://api.example',clientId:'client',clientSecret:'secret'},webhookSecret:'hook-secret',clientAddress:()=> 'test-client'});
     const request=async(path,{body,headers={},method=body?'POST':'GET',authenticated=true}={})=>handler(new Request('https://api.example'+path,{method,headers:{...(authenticated?{Authorization:`Bearer ${token}`} : {}),...(body?{'Content-Type':'application/json'}:{}),...headers},body:body?JSON.stringify(body):undefined}));
     await t.test('pairing requires approval, verifier, expiry and single use; refresh replay revokes the family',async()=>{
       const verifier=randomToken();
@@ -103,5 +103,27 @@ test('native auth, publication, billing history and retry contracts in PostgreSQ
       github.authorize=async()=>{mutations++;throw new Error('GitHub unavailable');};
       const unavailable=await request('/v1/pulls/team/repo/1/walkthroughs');assert.equal(unavailable.status,503);assert.equal(mutations,1);
     });
+    await t.test('signed lifecycle deliveries revoke once; complete inventory removes absent artifacts without deleting transferred/recent data',async()=>{
+      const payload=JSON.stringify({action:'revoked',sender:{id:42}}),delivery=randomUUID();
+      const webhook=(signature)=>handler(new Request('https://api.example/webhooks/github',{method:'POST',headers:{'Content-Type':'application/json','X-GitHub-Event':'github_app_authorization','X-GitHub-Delivery':delivery,'X-Hub-Signature-256':signature},body:payload}));
+      assert.equal((await webhook('sha256='+'0'.repeat(64))).status,401);
+      const signature='sha256='+createHmac('sha256','hook-secret').update(payload).digest('hex');
+      assert.equal((await webhook(signature)).status,202);
+      assert.ok((await repository.session(await hash(token))).revoked_at);
+      await repository.saveConnection({id:42,login:'reader',token_cipher:await encrypt('new-provider',key),refresh_cipher:null,token_expires_at:null,refresh_expires_at:null});
+      assert.equal((await webhook(signature)).status,202);
+      assert.equal((await db.query('SELECT revoked_at FROM walkthrough_private.github_connections WHERE user_id=42')).rows[0].revoked_at,null);
+      assert.ok((await repository.session(await hash(token))).revoked_at);
+      const orphan=await repository.register({...access,repoId:'101',installationId:'201',scope:'full',startSha,mergeBaseSha:startSha,endSha:headSha,files:[{file:'a',base:'a',head:'a'}]});
+      await db.query("UPDATE walkthrough_private.pr_snapshots SET created_at=now()-interval '1 day' WHERE repo_id=101");
+      const cutoff=new Date();
+      const suspended=await repository.reconcile({repoIds:[],suspendedInstallations:['201'],startedAt:cutoff});assert.equal(suspended.removed,0);
+      const removed=await repository.reconcile({repoIds:['100'],suspendedInstallations:[],startedAt:cutoff});assert.equal(removed.removed,1);assert.equal(await repository.snapshot(orphan.id),null);
+      // A repository observed through a new installation after inventory capture
+      // must survive the old inventory even if the inventory did not include it.
+      await repository.observeAccess({...access,installationId:'999'});
+      const retained=await repository.reconcile({repoIds:[],suspendedInstallations:[],startedAt:cutoff});assert.equal(retained.removed,0);assert.ok(await repository.snapshot(snapshot.id));
+    });
+
   } finally {if(db)await db.pool.end();await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);await admin.pool.end();}
 });

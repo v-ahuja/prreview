@@ -123,7 +123,9 @@ export function sharingAuth({ repository, github, encryptionKey, oauth, now = Da
       await rate(request,'pair-approve');
       const identity = await session(request);
       if (identity.kind !== 'browser') fail(403,'Use a signed-in browser to approve.');
-      const raw = await request.text(); if (raw.length > 4096) fail(413,'Request is too large.');
+      const reader=request.body?.getReader();if(!reader)fail(400,'Expected approval form.');
+      let raw='',size=0;const decoder=new TextDecoder();
+      try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();fail(413,'Request is too large.');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}
       const form = new URLSearchParams(raw);
       await csrf(request,identity,form.get('csrf'));
       const code = form.get('code')?.toUpperCase();

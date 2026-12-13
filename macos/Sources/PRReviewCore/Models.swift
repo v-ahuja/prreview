@@ -42,6 +42,7 @@ public struct Repository: Codable, Identifiable, Hashable, Sendable {
 public struct PullSummary: Codable, Identifiable, Hashable, Sendable {
     public let repoId: String; public let owner: String; public let repo: String; public let number: Int
     public let title: String; public let baseSha: String; public let headSha: String
+    public init(repoId: String, owner: String, repo: String, number: Int, title: String, baseSha: String, headSha: String) { self.repoId=repoId; self.owner=owner; self.repo=repo; self.number=number; self.title=title; self.baseSha=baseSha; self.headSha=headSha }
     public var id: String { "\(repoId):\(number)" }
     public var apiPath: String { "/v1/pulls/\(owner)/\(repo)/\(number)" }
     public var url: URL { URL(string: "https://github.com/\(owner)/\(repo)/pull/\(number)")! }
@@ -80,6 +81,7 @@ public struct ThreadComment: Codable, Identifiable, Sendable {
 public struct Workspace: Codable, Sendable {
     public let pull: Pull; public let commits: [Commit]; public let files: [ChangedFile]
     public let comments: [Comment]; public let reviews: [Comment]; public let threads: [ReviewThread]
+    public let viewedFiles: [String]?
     public let pullId: String; public let mergeBaseSha: String; public let permissions: [String: Bool]
 }
 public struct Pairing: Codable, Sendable {

@@ -33,7 +33,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (!process.env[name]) throw new Error(`Missing ${name}`);
   const db = database(process.env.SHARING_DATABASE_URL);
   const server = createSharingServer({ repository: sharingRepository(db), github: githubClient(),
-    encryptionKey: process.env.SHARING_ENCRYPTION_KEY, viewerOrigin: process.env.SHARING_VIEWER_ORIGIN,
+    webhookSecret:process.env.SHARING_WEBHOOK_SECRET, encryptionKey: process.env.SHARING_ENCRYPTION_KEY, viewerOrigin: process.env.SHARING_VIEWER_ORIGIN,
     oauth: process.env.SHARING_GITHUB_CLIENT_ID ? { clientId:process.env.SHARING_GITHUB_CLIENT_ID,
       clientSecret:process.env.SHARING_GITHUB_CLIENT_SECRET,apiOrigin:process.env.SHARING_API_ORIGIN } : undefined });
   server.listen(Number(process.env.PORT || 3001), process.env.HOST || '127.0.0.1');

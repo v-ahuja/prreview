@@ -93,3 +93,12 @@ ALTER TABLE walkthrough_private.billing_owner_mappings ADD CONSTRAINT billing_ow
   EXCLUDE USING gist(owner_id extensions.gist_int8_ops WITH =, tstzrange(starts_at,ends_at,'[)') WITH &&);
 ALTER TABLE walkthrough_private.seat_history ADD CONSTRAINT seat_intervals
   EXCLUDE USING gist(account_id extensions.gist_uuid_ops WITH =,user_id extensions.gist_int8_ops WITH =,tstzrange(starts_at,ends_at,'[)') WITH &&);
+
+ALTER TABLE walkthrough_private.publication_attempts DROP CONSTRAINT publication_attempts_version_id_fkey;
+ALTER TABLE walkthrough_private.publication_attempts ADD FOREIGN KEY(version_id) REFERENCES walkthrough_private.walkthrough_versions(id) ON DELETE CASCADE;
+ALTER TABLE walkthrough_private.review_actions ADD COLUMN repo_id bigint NOT NULL;
+CREATE TABLE walkthrough_private.repository_observations(repo_id bigint PRIMARY KEY,installation_id bigint NOT NULL,observed_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE walkthrough_private.lifecycle_deliveries(id uuid PRIMARY KEY,received_at timestamptz NOT NULL DEFAULT now(),processed_at timestamptz);
+GRANT SELECT,INSERT,UPDATE ON walkthrough_private.repository_observations,walkthrough_private.lifecycle_deliveries TO walkthrough_backend;
+GRANT DELETE ON walkthrough_private.pr_snapshots,walkthrough_private.review_actions TO walkthrough_backend;
+REVOKE ALL ON walkthrough_private.repository_observations,walkthrough_private.lifecycle_deliveries FROM PUBLIC,anon,authenticated;

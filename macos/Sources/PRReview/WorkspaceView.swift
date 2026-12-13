@@ -27,7 +27,7 @@ struct WorkspaceView: View {
             case "Walkthroughs": WalkthroughsView()
             default: ConversationView(workspace: workspace)
             }
-        }.sheet(isPresented: $showReview) {
+        }.onChange(of:app.selectedVersion) { _, value in if value != nil {tab="Walkthroughs"} }.sheet(isPresented: $showReview) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Submit your review").font(.title2)
                 Text("Pinned to \(workspace.pull.head.sha.prefix(8)). Comments stay saved if submission fails.").foregroundStyle(.secondary)
@@ -80,6 +80,7 @@ struct ConversationView: View {
                 DisclosureGroup("Request reviewers") {
                     TextField("GitHub usernames, separated by commas", text: $reviewers)
                     TextField("Team slugs, separated by commas", text: $teams)
+                    Button("Remove review requests") { app.perform { try await app.action(["action":.string("remove-reviewers"),"reviewers":names(reviewers),"teams":names(teams)]) } }
                     Button("Request reviews") { app.perform { try await app.action(["action":.string("request-reviewers"),"reviewers":names(reviewers),"teams":names(teams)]) } }
                 }
                 Divider(); Text("Conversation").font(.headline)
