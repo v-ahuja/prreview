@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import {safeMarkdownHTML} from './safe-markdown-html.js';
 import footnote from 'markdown-it-footnote';
 import tasks from 'markdown-it-task-lists';
 import alerts from 'markdown-it-github-alerts';
@@ -9,7 +10,7 @@ import hljs from 'highlight.js/lib/common';
 // Shared by server pages, the hosted reader, compose previews and the Mac's
 // bounded rich-content view. Raw source is stored separately and never rewritten.
 export function createMarkdown(context = {}) {
-  const md = new MarkdownIt({html:false,linkify:true,typographer:false,highlight(code,language) {
+  const md = new MarkdownIt({html:true,linkify:true,typographer:false,highlight(code,language) {
     if (!language || ['mermaid','excalidraw','suggestion'].includes(language) || !hljs.getLanguage(language)) return '';
     return hljs.highlight(code,{language,ignoreIllegals:true}).value;
   }}).use(footnote).use(tasks,{enabled:false}).use(alerts).use(texmath,{engine:katex,delimiters:['dollars','brackets'],katexOptions:{trust:false,strict:'ignore',throwOnError:false,maxExpand:1000,maxSize:20}});
@@ -44,5 +45,16 @@ export function createMarkdown(context = {}) {
     if (inside) return md.utils.escapeHtml(source);
     return md.utils.escapeHtml(source).replace(/(^|\s)(@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))|#([1-9]\d*))/g,(_m,space,label,login,number)=>`${space}<a href="${login?`https://github.com/${login}`:`https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${number}`}">${label}</a>`);
   };
+  const fence=md.renderer.rules.fence;
+  md.renderer.rules.fence=(tokens,index,options,env,self)=>{
+    const language=tokens[index].info.trim();
+    if(language==='math')return katex.renderToString(tokens[index].content,{displayMode:true,trust:false,throwOnError:false,maxExpand:1000,maxSize:20});
+    if(language==='suggestion')return `<div class="review-suggestion"><strong>Suggested change</strong><pre><code>${md.utils.escapeHtml(tokens[index].content)}</code></pre></div>`;
+    return fence(tokens,index,options,env,self);
+  };
+  for(const method of ['render','renderInline']){
+    const original=md[method].bind(md);
+    md[method]=(source,env={})=>safeMarkdownHTML(original(source,env),{...context,...env.repository});
+  }
   return md;
 }

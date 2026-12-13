@@ -69,6 +69,8 @@ test('Markdown contract covers GFM, references, math and inert executable conten
   const html=md.render(source);
   for(const marker of ['<table>','task-list-item','markdown-alert','footnote','katex','hljs','language-mermaid',`/blob/${head}/src/a.js`,`/raw/${head}/img/a.png`,'https://github.com/reviewer','issues/12'])assert.ok(html.includes(marker),marker);
   assert.doesNotMatch(html,/<script>|href="javascript:/);
+  const raw=md.render('<details open><summary>Details</summary><kbd>⌘</kbd><p>safe</p><img src="img/x.png" onerror="alert(1)"><a href="java&#x73;cript:alert(1)">bad</a></details>');
+  assert.match(raw,/<details open/);assert.match(raw,/<summary>Details/);assert.match(raw,/<kbd>⌘/);assert.doesNotMatch(raw,/onerror|href="javascript:/);
   assert.equal(source.includes('**mutated**'),false);
 });
 
