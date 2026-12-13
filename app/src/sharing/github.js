@@ -51,7 +51,7 @@ export function githubClient({ fetch: request = globalThis.fetch } = {}) {
     }
     if (!installationId || write && !repo.permissions?.push && !repo.permissions?.admin || admin && !repo.permissions?.admin) notFound();
     return { repoId: String(repo.id), owner: repo.owner.login, repo: repo.name, number: target.number,
-      installationId: String(installationId), private: repo.private, title: pull.title, ownerId: String(repo.owner.id),
+      installationId: String(installationId), private: repo.private, title: pull.title, ownerId: String(repo.owner.id), ownerType:repo.owner.type,
       baseSha: pull.base.sha, headSha: pull.head.sha, permissions: repo.permissions || {}, root };
   }
   async function capture(token, access, selection = {}) {

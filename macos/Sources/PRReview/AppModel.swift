@@ -34,10 +34,16 @@ import PRReviewCore
     private var saveError: Error?
     private var configuredService: String?
     private var stateService: String?
+    private var pendingLink: URL?
 
     func perform(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }; busy = true; error = nil
-        Task { defer { busy = false }; do { try await operation() } catch is CancellationError {} catch { self.error = error.localizedDescription } }
+        Task { defer { busy = false; processPendingLink() }; do { try await operation() } catch is CancellationError {} catch { self.error = error.localizedDescription } }
+    }
+    func receiveLink(_ url: URL) { pendingLink=url; processPendingLink() }
+    private func processPendingLink() {
+        guard !busy, identity != nil, let url=pendingLink else {return}
+        pendingLink=nil;perform{try await self.openLink(url)}
     }
     func configure() throws {
         guard let url = URL(string: service.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw APIError(status: 422, message: "Enter the sharing API URL in Settings.") }
@@ -54,6 +60,7 @@ import PRReviewCore
         identity = try await client.send("/v1/me")
         struct Reply: Decodable { let repositories: [Repository] }
         let response: Reply = try await client.send("/v1/repositories"); repositories = response.repositories
+        processPendingLink()
     }
     func signIn() {
         pairingTask?.cancel()

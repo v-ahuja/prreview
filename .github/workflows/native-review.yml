@@ -24,6 +24,7 @@ jobs:
         working-directory: app
       - run: swift test --package-path macos
       - run: bash macos/scripts/build-app.sh
+      - run: bash macos/scripts/smoke-app.sh
       - uses: actions/upload-artifact@v4
         with:
           name: PR-Review-macOS

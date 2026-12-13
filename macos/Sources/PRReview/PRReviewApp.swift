@@ -9,7 +9,7 @@ import PRReviewCore
         WindowGroup {
             ReviewRoot().environmentObject(model).frame(minWidth: 1100, minHeight: 740)
                 .task { lifecycle.model=model; if !model.service.isEmpty { model.perform { try await model.connect() } } }
-                .onOpenURL { url in model.perform { try await model.openLink(url) } }
+                .onOpenURL { url in model.receiveLink(url) }
         }.commands { CommandGroup(after: .newItem) { Button("Refresh PR") { model.perform { try await model.reload() } }.keyboardShortcut("r") } }
         Settings { SettingsView().environmentObject(model).frame(width: 620).padding(24) }
     }

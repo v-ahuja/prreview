@@ -202,6 +202,6 @@ async function issueLocal(tx,userId,familyId = crypto.randomUUID()) {
 }
 async function recordUsage(tx,userId,access,action,key) {
   await tx.query(`INSERT INTO walkthrough_private.usage_events(id,user_id,repo_id,owner_id,account_id,action,action_key)
-    SELECT $1,$2,$3,$4,(SELECT account_id FROM walkthrough_private.billing_owner_mappings WHERE owner_id=$4 AND ends_at IS NULL),$5,$6
-    ON CONFLICT(user_id,action_key) DO NOTHING`, [crypto.randomUUID(),userId,access.repoId,access.ownerId,action,key]);
+    SELECT $1,$2,$3,$4,CASE WHEN $7='Organization' THEN (SELECT account_id FROM walkthrough_private.billing_owner_mappings WHERE owner_id=$4 AND ends_at IS NULL) ELSE NULL END,$5,$6
+    ON CONFLICT(user_id,action_key) DO NOTHING`, [crypto.randomUUID(),userId,access.repoId,access.ownerId,action,key,access.ownerType || 'User']);
 }

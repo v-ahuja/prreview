@@ -52,12 +52,13 @@ struct RichMarkdown: NSViewRepresentable {
     let source: String
     let repository: [String: String]
     var onAsk: (String) -> Void
+    var onAskObject: ((String, Data) -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration(); configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let view = SelectionWebView(frame: .zero, configuration: configuration)
-        view.navigationDelegate = context.coordinator; view.onAsk = onAsk
+        view.navigationDelegate = context.coordinator; view.onAsk = onAsk; view.onAskObject = onAskObject
         if let root = Bundle.module.url(forResource: "Resources", withExtension: nil)?.appendingPathComponent("Markdown"),
            FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path) {
             view.loadFileURL(root.appendingPathComponent("index.html"), allowingReadAccessTo: root)
@@ -66,6 +67,7 @@ struct RichMarkdown: NSViewRepresentable {
     }
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.parent = self; (view as? SelectionWebView)?.onAsk = onAsk
+        (view as? SelectionWebView)?.onAskObject = onAskObject
         context.coordinator.render(view)
     }
     final class Coordinator: NSObject, WKNavigationDelegate {
@@ -92,11 +94,23 @@ struct RichMarkdown: NSViewRepresentable {
     }
 }
 final class SelectionWebView: WKWebView {
+    var onAskObject: ((String, Data) -> Void)?
     var onAsk: ((String) -> Void)?
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
         menu.addItem(.separator()); let item = NSMenuItem(title: "Ask AI about selection", action: #selector(askSelection), keyEquivalent: ""); item.target = self; menu.addItem(item)
+        let object = NSMenuItem(title:"Attach diagram or image to AI",action:#selector(askObject),keyEquivalent:"");object.target=self;menu.addItem(object)
         return menu
+    }
+    @objc func askObject() {
+        evaluateJavaScript("window.selectedObject()") { value,_ in
+            guard let value=value as? [String:Any],let x=value["x"] as? Double,let y=value["y"] as? Double,let width=value["width"] as? Double,let height=value["height"] as? Double,width>0,height>0,width<8000,height<8000 else{return}
+            let configuration=WKSnapshotConfiguration();configuration.rect=NSRect(x:max(0,x),y:max(0,y),width:min(width,self.bounds.width),height:min(height,self.bounds.height));configuration.snapshotWidth=1200
+            self.takeSnapshot(with:configuration){image,_ in
+                guard let image,let tiff=image.tiffRepresentation,let bitmap=NSBitmapImageRep(data:tiff),let png=bitmap.representation(using:.png,properties:[:]),png.count<=2_000_000 else{return}
+                self.onAskObject?(value["text"] as? String ?? "Selected diagram",png)
+            }
+        }
     }
     @objc func askSelection() {
         evaluateJavaScript("window.getSelection()?.toString() || ''") { value, _ in
@@ -117,7 +131,10 @@ struct MarkdownBlock: View {
                 Button("Copy source") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(source, forType: .string) }.controlSize(.small)
             }
             if raw { NativeText(text: .constant(source), onAsk: { text, _, _ in ask(text) }).frame(minHeight: 130, maxHeight: 360) }
-            else { RichMarkdown(source: source, repository: ["owner": app.selectedPull?.owner ?? "", "repo": app.selectedPull?.repo ?? "", "revision": revision ?? app.workspace?.pull.head.sha ?? "HEAD"], onAsk: ask).frame(minHeight: 160, idealHeight: 240, maxHeight: 500) }
+            else { RichMarkdown(source: source, repository: ["owner": app.selectedPull?.owner ?? "", "repo": app.selectedPull?.repo ?? "", "revision": revision ?? app.workspace?.pull.head.sha ?? "HEAD"], onAsk: ask, onAskObject:{text,data in
+                var context=SelectionContext(text:text,sourceMarkdown:source,url:app.selectedPull?.url.absoluteString ?? "",revision:revision ?? app.workspace?.pull.head.sha ?? "")
+                context.image=data;context.imageType="png";app.addSelection(context)
+            }).frame(minHeight: 160, idealHeight: 240, maxHeight: 500) }
         }
     }
     private func ask(_ text: String) {
