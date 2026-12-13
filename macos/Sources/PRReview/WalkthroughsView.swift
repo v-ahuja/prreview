@@ -4,7 +4,8 @@ import PRReviewCore
 struct WalkthroughsView: View {
     @EnvironmentObject var app: AppModel
     @State private var scope="full"
-    @State private var from="",to=""
+    @State private var from=""
+    @State private var to=""
     @State private var selectedRun: String?
     @State private var publishing: String?
     @State private var editing: EditableRun?
