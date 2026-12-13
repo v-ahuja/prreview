@@ -2,7 +2,12 @@ import pg from 'pg';
 
 export function database(url) {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
-  return { pool, query: (sql, args = []) => pool.query(sql, args) };
+  // pg removes failed idle clients from the pool. Handle their error event so
+  // a transient disconnect cannot crash the API; active queries still reject.
+  pool.on('error', () => {});
+  const db = { pool, query: (sql, args = []) => pool.query(sql, args) };
+  db.transaction = fn => transaction(db, fn);
+  return db;
 }
 
 export async function transaction(db, fn) {

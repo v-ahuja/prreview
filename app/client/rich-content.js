@@ -1,8 +1,11 @@
-import MarkdownIt from 'markdown-it';
+import {createMarkdown} from '../src/markdown.js';
+import 'katex/dist/katex.min.css';
+import 'markdown-it-github-alerts/styles/github-colors-light.css';
+import 'markdown-it-github-alerts/styles/github-base.css';
 import DOMPurify from 'dompurify';
 import 'highlight.js/styles/github.css';
 import {safeScene} from '../src/diagram-data.js';
-const markdown=new MarkdownIt({html:false,linkify:true,breaks:false});
+const markdown=createMarkdown();
 window.EXCALIDRAW_ASSET_PATH='/vendor/excalidraw-assets/';
 let mermaidPromise, drawingPromise, serial=Promise.resolve(), diagramId=0;
 const drawings=()=>drawingPromise ||= import('./drawings.jsx');
@@ -49,8 +52,8 @@ export function enhance(root=document) {
     serial=serial.then(()=>diagram(code)).catch(()=>{});
   }
 }
-export function render(value,node) {
-  node.classList.add('markdown-body');node.innerHTML=DOMPurify.sanitize(markdown.render(value || ''));
+export function render(value,node,repository) {
+  node.classList.add('markdown-body');node.innerHTML=DOMPurify.sanitize(markdown.render(value || '',{repository}));
   enhance(node);
 }
 const composers=new WeakSet();

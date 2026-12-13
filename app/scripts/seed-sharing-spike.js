@@ -44,8 +44,8 @@ try {
       token_expires_at=excluded.token_expires_at,revoked_at=NULL`, [user.id, user.login, cipher, expires]);
     for (const [session, kind] of [[bearer, 'local'], [browser, 'browser']])
       await client.query('INSERT INTO walkthrough_private.app_sessions(token_hash,user_id,kind,expires_at) VALUES($1,$2,$3,$4)', [await hash(session), user.id, kind, expires]);
-    const { rows } = await client.query(`INSERT INTO walkthrough_private.pr_snapshots(id,repo_id,number,installation_id,owner,repo,base_sha,head_sha,merge_base_sha,files)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(repo_id,number,base_sha,head_sha) DO NOTHING RETURNING id`,
+    const { rows } = await client.query(`INSERT INTO walkthrough_private.pr_snapshots(id,repo_id,number,installation_id,owner,repo,base_sha,head_sha,merge_base_sha,files,start_sha,end_sha)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$9,$8) ON CONFLICT(repo_id,number,base_sha,head_sha,scope,start_sha,end_sha) DO NOTHING RETURNING id`,
       [snapshot.id, access.repoId, number, access.installationId, access.owner, access.repo, snapshot.baseSha, snapshot.headSha, snapshot.mergeBaseSha, JSON.stringify(snapshot.files)]);
     const snapshotId = rows[0]?.id || (await client.query('SELECT id FROM walkthrough_private.pr_snapshots WHERE repo_id=$1 AND number=$2 AND base_sha=$3 AND head_sha=$4',
       [access.repoId, number, snapshot.baseSha, snapshot.headSha])).rows[0].id;

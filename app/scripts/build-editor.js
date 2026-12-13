@@ -21,7 +21,7 @@ await build({ absWorkingDir: root, entryPoints: { monaco: 'client/monaco.js',
   outdir: output, bundle: true, format: 'esm', splitting: true, minify: true, target: ['es2022'], loader: { '.ttf': 'file' }, plugins: [sanitizer], logLevel: 'warning' });
 await copyFile(join(monacoRoot, 'LICENSE'), join(output, 'MONACO-LICENSE.txt'));
 await build({ absWorkingDir: root,
-  entryPoints: { 'rich-content': 'client/rich-content.js', 'diff-review': 'client/diff-review.js' },
+  entryPoints: { 'rich-content': 'client/rich-content.js', 'diff-review': 'client/diff-review.js', 'sharing-viewer':'client/sharing-viewer.js' },
   outdir: output, bundle: true, format: 'esm', splitting: true, minify: true, target: ['es2022'],
   conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' },
   loader: { '.ttf': 'file', '.woff': 'file', '.woff2': 'file', '.svg': 'file', '.png': 'file' }, logLevel: 'warning' });

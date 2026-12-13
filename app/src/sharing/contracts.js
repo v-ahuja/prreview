@@ -26,9 +26,10 @@ function array(value, label, min, max) {
 // Deliberately separate structural validation from local complete-diff verification.
 // Only allowlisted prose is accepted. Source evidence is reconstructed from the snapshot.
 export function validatePublication(input, snapshot) {
-  object(input, ['schemaVersion', 'snapshotId', 'baseSha', 'headSha', 'scope', 'runner', 'model', 'generatedAt', 'result'], 'publication');
+  object(input, ['schemaVersion', 'snapshotId', 'baseSha', 'headSha', 'scope', 'startSha', 'endSha', 'runner', 'model', 'generatedAt', 'result'], 'publication');
   if (input.schemaVersion !== ENVELOPE_VERSION) fail(422, 'Unsupported publication schema version.');
-  if (input.scope !== 'full') fail(422, 'Only full-PR walkthroughs can be shared.');
+  if (!['full','since','range'].includes(input.scope) || input.scope !== (snapshot?.scope || 'full')) fail(422, 'Walkthrough scope does not match its snapshot.');
+  if (input.scope !== 'full' && (input.startSha !== snapshot.startSha || input.endSha !== snapshot.endSha)) fail(409,'The exact scope endpoints do not match.');
   if (!snapshot || input.snapshotId !== snapshot.id || input.baseSha !== snapshot.baseSha || input.headSha !== snapshot.headSha)
     fail(409, 'The walkthrough does not match a registered PR snapshot.');
   if (!['codex', 'claude'].includes(input.runner)) fail(422, 'Invalid reported runner.');
@@ -74,7 +75,7 @@ export function validatePublication(input, snapshot) {
   }
   if (files.size !== covered.size) fail(422, 'Every changed file must be accounted for.');
   return { ...structuredClone(data), schemaVersion: 2, evidence: {
-    baseSha: snapshot.mergeBaseSha, headSha: snapshot.headSha,
+    baseSha: snapshot.startSha || snapshot.mergeBaseSha, headSha: snapshot.endSha || snapshot.headSha,
     files: snapshot.files.map(f => f.file), commits: [],
     sourceFiles: Object.fromEntries(snapshot.files.map(f => [f.file, { base: f.base, head: f.head }]))
   } };
@@ -86,6 +87,7 @@ export function publicationEnvelope(run, snapshotId) {
   const pick = (value, keys) => Object.fromEntries(keys.filter(key => value[key] !== undefined).map(key => [key, value[key]]));
   const fields = ['title', 'explanation', 'file', 'excerpt'];
   return { schemaVersion: ENVELOPE_VERSION, snapshotId, baseSha: run.baseSha, headSha: run.headSha,
+    ...(run.scope && run.scope !== 'full' ? { startSha: run.startSha, endSha: run.endSha } : {}),
     scope: run.scope || 'full', runner: run.runner, model: run.model || '', generatedAt: run.createdAt,
     result: { anchor: pick(run.result.anchor, [...fields, 'rule']),
       slices: run.result.slices.map(slice => ({ ...pick(slice, [...fields, 'navLabel', 'takeaway', 'risk', 'riskReason', 'importance', 'importanceReason']), next: slice.next || '',

@@ -1,8 +1,8 @@
 import {modelFields} from './model-fields.js';
 import { escapeHtml as h } from './secure.js';
-import MarkdownIt from 'markdown-it';
+import { createMarkdown } from './markdown.js';
 
-const markdown = new MarkdownIt({ html: false, linkify: true, typographer: false });
+const markdown = createMarkdown();
 export const prose = value => `<div class="markdown-body">${markdown.render(value || '')}</div>`;
 export const inlineProse = value => markdown.renderInline(value || '');
 export const jsonHtml = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');

@@ -29,6 +29,7 @@ test('private migration, least-privilege role, legacy preservation, and authoriz
       await db.query("INSERT INTO runs(id,repo_id,number,base_sha,head_sha,status,result) VALUES($1,100,1,'oldbase','oldhead','ready','{\"legacy\":true}')", [legacyId]);
       await db.query('GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated');
       await db.query(await readFile(new URL('../../supabase/migrations/20261031000000_private_sharing.sql', import.meta.url), 'utf8'));
+      await db.query(await readFile(new URL('../../supabase/migrations/20261213000000_native_review.sql', import.meta.url), 'utf8'));
       assert.equal((await db.query('SELECT result FROM runs WHERE id=$1', [legacyId])).rows[0].result.legacy, true);
       for (const role of ['anon', 'authenticated']) {
         assert.equal((await db.query("SELECT has_schema_privilege($1,'walkthrough_private','USAGE') AS allowed", [role])).rows[0].allowed, false);
@@ -48,8 +49,8 @@ test('private migration, least-privilege role, legacy preservation, and authoriz
       const token = randomToken(), key = randomBytes(32).toString('base64'), snapshot = randomUUID(), version = randomUUID();
       await db.query('INSERT INTO walkthrough_private.github_connections(user_id,login,token_cipher) VALUES(42,$1,$2)', ['reader', await encrypt('github-user-token', key)]);
       await db.query("INSERT INTO walkthrough_private.app_sessions(token_hash,user_id,kind,expires_at) VALUES($1,42,'local',now()+interval '15 minutes')", [await hash(token)]);
-      await db.query(`INSERT INTO walkthrough_private.pr_snapshots(id,repo_id,number,installation_id,owner,repo,base_sha,head_sha,merge_base_sha,files)
-        VALUES($1,100,1,200,'team','repo',$2,$3,$2,$4)`, [snapshot, 'a'.repeat(40), 'b'.repeat(40), JSON.stringify([{ file: 'a.js', base: 'a.js', head: 'a.js' }])]);
+      await db.query(`INSERT INTO walkthrough_private.pr_snapshots(id,repo_id,number,installation_id,owner,repo,base_sha,head_sha,merge_base_sha,files,start_sha,end_sha)
+        VALUES($1,100,1,200,'team','repo',$2,$3,$2,$4,$2,$3)`, [snapshot, 'a'.repeat(40), 'b'.repeat(40), JSON.stringify([{ file: 'a.js', base: 'a.js', head: 'a.js' }])]);
       await db.query(`INSERT INTO walkthrough_private.walkthrough_versions(id,snapshot_id,schema_version,result,reported_runner,reported_model,origin,validation_level,payload_digest)
         VALUES($1,$2,1,'{"private":"fixture"}','codex','','local','structure_and_snapshot','fixture')`, [version, snapshot]);
       const client = await db.pool.connect();
